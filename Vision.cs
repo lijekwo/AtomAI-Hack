@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 public class FruitEstimate {
+    public double? confidence;
     public string fruit, size;
     public int[] box;
     public int low_g, high_g, low_kcal, high_kcal;
@@ -51,6 +52,7 @@ partial class FruitTally {
         return result.fruits;
     }
     static FruitEstimate[] Infer(byte[] bytes) {
+        if(File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"best.pt"))) return InferYolo(bytes);
         string encoded;
         using(var input=new MemoryStream(bytes))
         using(var image=Image.FromStream(input))
@@ -60,7 +62,12 @@ partial class FruitTally {
             encoded=Convert.ToBase64String(outStream.ToArray());
         }
         var serializer=new JavaScriptSerializer { MaxJsonLength=int.MaxValue };
-        string body=serializer.Serialize(new { model=Model, prompt=Prompt, images=new[]{encoded}, stream=false, think=false, format=ResponseSchema(), options=new { temperature=0, num_ctx=8192 } });
+        // This installed Qwen thinking variant needs an explicit assistant turn with thinking closed.
+        string prompt="<|im_start|>user\n[img-0]"+Prompt+
+            "<|im_end|>\n<|im_start|>assistant\n<think>\n</think>\n";
+        string body=serializer.Serialize(new { model=Model, prompt=prompt, raw=true,
+            images=new[]{encoded}, stream=false, think=false, format=ResponseSchema(),
+            options=new { temperature=0, num_ctx=8192, num_predict=1024 } });
         var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:11434/api/generate");
         req.Proxy=null; req.AllowAutoRedirect=false; req.Method="POST"; req.ContentType="application/json"; req.Timeout=300000; req.ReadWriteTimeout=300000;
         byte[] payload=Encoding.UTF8.GetBytes(body);
@@ -70,6 +77,23 @@ partial class FruitTally {
             var reply=serializer.Deserialize<Reply>(reader.ReadToEnd());
             if(reply==null || !reply.done || reply.done_reason=="length") throw new InvalidDataException("Модель не завершила анализ.");
             return Decode(reply.response);
+        }
+    }
+    static FruitEstimate[] InferYolo(byte[] bytes) {
+        var folder=AppDomain.CurrentDomain.BaseDirectory;
+        var python=Environment.GetEnvironmentVariable("FRUITTALLY_PYTHON");
+        if(String.IsNullOrEmpty(python)) python=Path.Combine(folder,"training",".venv","Scripts","python.exe");
+        var start=new System.Diagnostics.ProcessStartInfo(python,"-X utf8 yolo_desktop.py") {
+            WorkingDirectory=folder, UseShellExecute=false, CreateNoWindow=true,
+            RedirectStandardInput=true, RedirectStandardOutput=true, RedirectStandardError=true };
+        using(var process=System.Diagnostics.Process.Start(start)) {
+            var output=process.StandardOutput.ReadToEndAsync();
+            var error=process.StandardError.ReadToEndAsync();
+            process.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
+            process.StandardInput.Close();
+            if(!process.WaitForExit(120000)) { process.Kill(); throw new TimeoutException("YOLO: timeout"); }
+            if(process.ExitCode!=0) throw new InvalidDataException(error.Result);
+            return Archive.Json.Deserialize<Result>(output.Result).fruits;
         }
     }
     async void Analyze() {
@@ -92,6 +116,11 @@ partial class FruitTally {
         detected=fruits; photo.Invalidate();
         if(fruits==null) { visionSummary.Text="Оценки по фото пока нет."; return; }
         if(fruits.Length==0) { visionSummary.Text="Целевых фруктов не найдено."; return; }
+        if(fruits.All(f=>f.confidence.HasValue)) {
+            visionSummary.Text=String.Join(", ",fruits.GroupBy(f=>f.fruit).Select(g=>Names[Array.IndexOf(Keys,g.Key)]+" × "+g.Count()))+
+                Environment.NewLine+String.Join(Environment.NewLine,fruits.Select((f,i)=>String.Format("#{0} {1} · {2:P0}",i+1,Names[Array.IndexOf(Keys,f.fruit)],f.confidence)));
+            return;
+        }
         var lines=fruits.Select((f,i)=>String.Format("#{0} {1} · {2} · ≈{3}–{4} ккал",i+1,Names[Array.IndexOf(Keys,f.fruit)],SizeLabel(f.size),f.low_kcal,f.high_kcal));
         var counts=fruits.GroupBy(f=>f.fruit).Select(g=>Names[Array.IndexOf(Keys,g.Key)]+" × "+g.Count());
         visionSummary.Text=String.Join(", ",counts)+Environment.NewLine+String.Join(Environment.NewLine,lines)+Environment.NewLine+String.Format("Всего {0} шт. · ≈{1}–{2} ккал",fruits.Length,fruits.Sum(f=>f.low_kcal),fruits.Sum(f=>f.high_kcal));
