@@ -11,6 +11,7 @@ using System.Web.Script.Serialization;
 
 public class FruitEstimate {
     public double? confidence;
+    public decimal? referenceGrams, referenceKcal;
     public string fruit, size;
     public int[] box;
     public int low_g, high_g, low_kcal, high_kcal;
@@ -93,7 +94,9 @@ partial class FruitTally {
             process.StandardInput.Close();
             if(!process.WaitForExit(120000)) { process.Kill(); throw new TimeoutException("YOLO: timeout"); }
             if(process.ExitCode!=0) throw new InvalidDataException(error.Result);
-            return Archive.Json.Deserialize<Result>(output.Result).fruits;
+            var items=Archive.Json.Deserialize<Result>(output.Result).fruits;
+            foreach(var item in items) ApplyReferencePortion(item);
+            return items;
         }
     }
     async void Analyze() {
@@ -113,12 +116,12 @@ partial class FruitTally {
         switch(size) { case "small": return "мелкий"; case "medium": return "средний"; case "large": return "крупный"; default: return "размер неясен"; }
     }
     void ShowDetections(FruitEstimate[] fruits) {
-        detected=fruits; photo.Invalidate();
+        detected=fruits; UpdateTotal(); photo.Invalidate();
         if(fruits==null) { visionSummary.Text="Оценки по фото пока нет."; return; }
         if(fruits.Length==0) { visionSummary.Text="Целевых фруктов не найдено."; return; }
         if(fruits.All(f=>f.confidence.HasValue)) {
             visionSummary.Text=String.Join(", ",fruits.GroupBy(f=>f.fruit).Select(g=>Names[Array.IndexOf(Keys,g.Key)]+" × "+g.Count()))+
-                Environment.NewLine+String.Join(Environment.NewLine,fruits.Select((f,i)=>String.Format("#{0} {1} · {2:P0}",i+1,Names[Array.IndexOf(Keys,f.fruit)],f.confidence)));
+                Environment.NewLine+String.Join(Environment.NewLine,fruits.Select((f,i)=>String.Format("#{0} {1} · {2:P0}",i+1,Names[Array.IndexOf(Keys,f.fruit)],f.confidence)+(f.referenceKcal.HasValue ? String.Format(" · ≈{0:0} ккал ({1} г типовая порция)",f.referenceKcal,f.referenceGrams) : "")));
             return;
         }
         var lines=fruits.Select((f,i)=>String.Format("#{0} {1} · {2} · ≈{3}–{4} ккал",i+1,Names[Array.IndexOf(Keys,f.fruit)],SizeLabel(f.size),f.low_kcal,f.high_kcal));
