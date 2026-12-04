@@ -163,6 +163,15 @@ partial class FruitTally : Form {
     }
     [STAThread] public static int Main(string[] args) {
         Application.EnableVisualStyles();
+        if(args.Length==3 && args[0]=="--analyze") {
+            try {
+                var result=Infer(File.ReadAllBytes(args[1]));
+                string json=Archive.Json.Serialize(new { model=Model, fruits=result });
+                using(var output=new FileStream(args[2],FileMode.CreateNew,FileAccess.Write))
+                using(var writer=new StreamWriter(output,new System.Text.UTF8Encoding(false))) writer.Write(json);
+                return 0;
+            } catch(Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+        }
         if(args.Length==2 && args[0]=="--self-test") {
             using(var a=new Archive(args[1])) using(var f=new FruitTally(a)) {
                 using(var bitmap=new Bitmap(8,8)) using(var stream=new MemoryStream()) {
