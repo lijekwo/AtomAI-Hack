@@ -143,11 +143,12 @@ partial class FruitTally : Form {
             Analyze();
         }
     }
+    static string SelectedModel { get { return File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"best.pt")) ? "YOLO/best.pt" : Model; } }
     void RefreshHistory() { history.DataSource=archive.History(); export.Enabled=history.Items.Count>0; }
     void Save() {
         var parts=Keys.Select((k,i)=>new Portion { fruit=k,name=Names[i],grams=weights[i].Value,kcalPer100g=Rates[i],kcal=Energy(weights[i].Value,Rates[i]) }).ToArray();
         var card=new Card { id=Guid.NewGuid().ToString("N"),created=DateTimeOffset.Now.ToString("o"),filename=filename,portions=parts,totalKcal=parts.Sum(p=>p.kcal) };
-        card.fruits=detected; card.visionModel=detected==null ? null : Model; card.detectionStatus=detected==null ? "not_analyzed" : "analyzed";
+        card.fruits=detected; card.visionModel=detected==null ? null : SelectedModel; card.detectionStatus=detected==null ? "not_analyzed" : "analyzed";
         archive.Save(card,current); RefreshHistory(); status.Text="Сохранено: "+filename;
     }
     void Restore() {
@@ -166,7 +167,7 @@ partial class FruitTally : Form {
         if(args.Length==3 && args[0]=="--analyze") {
             try {
                 var result=Infer(File.ReadAllBytes(args[1]));
-                string json=Archive.Json.Serialize(new { model=Model, fruits=result });
+                string json=Archive.Json.Serialize(new { model=SelectedModel, fruits=result });
                 using(var output=new FileStream(args[2],FileMode.CreateNew,FileAccess.Write))
                 using(var writer=new StreamWriter(output,new System.Text.UTF8Encoding(false))) writer.Write(json);
                 return 0;
