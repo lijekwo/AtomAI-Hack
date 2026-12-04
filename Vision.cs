@@ -16,7 +16,22 @@ public class FruitEstimate {
 }
 partial class FruitTally {
     const string Model="qwen3-vl:4b";
-    const string Prompt="Locate each distinguishable real whole apple, banana, pear, orange or mandarin. Ignore printed fruit. Separate every visible banana even in a bunch. For each return fruit (apple/banana/pear/orange/mandarin), box [xmin,ymin,xmax,ymax] normalized to 0..1000 around visible pixels, size (small/medium/large/unknown), low_g and high_g as plausible integer bounds for edible grams of this individual. Use perspective, context and typical portions. When scale or occlusion prevents inference set size unknown and give a broad typical range for that species. Pixel area alone does not indicate mass. Return JSON object with fruits array; use [] when no targets.";
+    const string Prompt="Find every distinguishable real whole apple, banana, pear and orange. Ignore mandarins, lemons, fruit slices, pictures of fruit and reflections. Include whole fruit partly outside the frame. Each fruit has its own tight box around visible pixels, including each distinguishable banana in a bunch. Box coordinates are [xmin,ymin,xmax,ymax] normalized to 0..1000. Estimate a plausible edible portion interval in grams for each fruit. With ambiguous scale use size unknown and a broad typical interval. Return an empty fruits array for no targets.";
+    static object ResponseSchema() {
+        var gram=new { type="integer", minimum=1, maximum=10000 };
+        var item=new {
+            type="object", additionalProperties=false,
+            required=new[]{"fruit","box","size","low_g","high_g"},
+            properties=new {
+                fruit=new { type="string", @enum=new[]{"apple","banana","pear","orange"} },
+                box=new { type="array", minItems=4,maxItems=4,items=new { type="integer",minimum=0,maximum=1000 } },
+                size=new { type="string", @enum=new[]{"small","medium","large","unknown"} },
+                low_g=gram, high_g=gram
+            }
+        };
+        return new { type="object", additionalProperties=false, required=new[]{"fruits"},
+                     properties=new { fruits=new { type="array",items=item } } };
+    }
     class Reply { public string response { get; set; } public bool done { get; set; } public string done_reason { get; set; } }
     class Result { public FruitEstimate[] fruits { get; set; } }
     readonly Label visionSummary=new Label { AutoSize=true,MaximumSize=new Size(335,0),Text="Оценка по фото" };
@@ -45,7 +60,7 @@ partial class FruitTally {
             encoded=Convert.ToBase64String(outStream.ToArray());
         }
         var serializer=new JavaScriptSerializer { MaxJsonLength=int.MaxValue };
-        string body=serializer.Serialize(new { model=Model, prompt=Prompt, images=new[]{encoded}, stream=false, format="json", options=new { temperature=0, num_ctx=8192 } });
+        string body=serializer.Serialize(new { model=Model, prompt=Prompt, images=new[]{encoded}, stream=false, think=false, format=ResponseSchema(), options=new { temperature=0, num_ctx=8192 } });
         var req=(HttpWebRequest)WebRequest.Create("http://127.0.0.1:11434/api/generate");
         req.Proxy=null; req.AllowAutoRedirect=false; req.Method="POST"; req.ContentType="application/json"; req.Timeout=300000; req.ReadWriteTimeout=300000;
         byte[] payload=Encoding.UTF8.GetBytes(body);
@@ -78,7 +93,8 @@ partial class FruitTally {
         if(fruits==null) { visionSummary.Text="Оценки по фото пока нет."; return; }
         if(fruits.Length==0) { visionSummary.Text="Целевых фруктов не найдено."; return; }
         var lines=fruits.Select((f,i)=>String.Format("#{0} {1} · {2} · ≈{3}–{4} ккал",i+1,Names[Array.IndexOf(Keys,f.fruit)],SizeLabel(f.size),f.low_kcal,f.high_kcal));
-        visionSummary.Text=String.Join(Environment.NewLine,lines)+Environment.NewLine+String.Format("Всего {0} шт. · ≈{1}–{2} ккал",fruits.Length,fruits.Sum(f=>f.low_kcal),fruits.Sum(f=>f.high_kcal));
+        var counts=fruits.GroupBy(f=>f.fruit).Select(g=>Names[Array.IndexOf(Keys,g.Key)]+" × "+g.Count());
+        visionSummary.Text=String.Join(", ",counts)+Environment.NewLine+String.Join(Environment.NewLine,lines)+Environment.NewLine+String.Format("Всего {0} шт. · ≈{1}–{2} ккал",fruits.Length,fruits.Sum(f=>f.low_kcal),fruits.Sum(f=>f.high_kcal));
     }
     void PaintFruit(object sender,PaintEventArgs e) {
         if(photo.Image==null || detected==null) return;
