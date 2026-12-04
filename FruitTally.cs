@@ -10,6 +10,7 @@ using System.Windows.Forms;
 
 public class Portion {
     public string fruit, name;
+    public bool estimated;
     public decimal grams, kcalPer100g, kcal;
 }
 public class Card {
@@ -121,10 +122,20 @@ partial class FruitTally : Form {
         RefreshHistory();
     }
     static decimal Energy(decimal grams,decimal rate) { return grams*rate/100m; }
+    static readonly decimal[] ReferenceGrams={182,118,178,131};
+    static void ApplyReferencePortion(FruitEstimate item) {
+        int index=Array.IndexOf(Keys,item.fruit);
+        item.referenceGrams=ReferenceGrams[index];
+        item.referenceKcal=Energy(ReferenceGrams[index],Rates[index]);
+    }
+    decimal EffectiveGrams(int index) {
+        if(weights[index].Value>0 || detected==null) return weights[index].Value;
+        return detected.Where(f=>f.fruit==Keys[index]).Sum(f=>f.referenceGrams??0);
+    }
     void UpdateTotal() {
         decimal sum=0;
-        for(int i=0;i<5;i++) if(weights[i]!=null) sum+=Energy(weights[i].Value,Rates[i]);
-        total.Text="По введённой массе: "+sum.ToString("0.#")+" ккал";
+        for(int i=0;i<5;i++) if(weights[i]!=null) sum+=Energy(EffectiveGrams(i),Rates[i]);
+        total.Text="Итого: "+sum.ToString("0.#")+" ккал";
     }
     void Preview(byte[] bytes,string name) {
         using(var stream=new MemoryStream(bytes))
@@ -146,7 +157,7 @@ partial class FruitTally : Form {
     static string SelectedModel { get { return File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"best.pt")) ? "YOLO/best.pt" : Model; } }
     void RefreshHistory() { history.DataSource=archive.History(); export.Enabled=history.Items.Count>0; }
     void Save() {
-        var parts=Keys.Select((k,i)=>new Portion { fruit=k,name=Names[i],grams=weights[i].Value,kcalPer100g=Rates[i],kcal=Energy(weights[i].Value,Rates[i]) }).ToArray();
+        var parts=Keys.Select((k,i)=>new Portion { fruit=k,name=Names[i],grams=EffectiveGrams(i),estimated=weights[i].Value==0 && EffectiveGrams(i)>0,kcalPer100g=Rates[i],kcal=Energy(EffectiveGrams(i),Rates[i]) }).ToArray();
         var card=new Card { id=Guid.NewGuid().ToString("N"),created=DateTimeOffset.Now.ToString("o"),filename=filename,portions=parts,totalKcal=parts.Sum(p=>p.kcal) };
         card.fruits=detected; card.visionModel=detected==null ? null : SelectedModel; card.detectionStatus=detected==null ? "not_analyzed" : "analyzed";
         archive.Save(card,current); RefreshHistory(); status.Text="Сохранено: "+filename;
@@ -155,7 +166,10 @@ partial class FruitTally : Form {
         var card=history.SelectedItem as Card; if(card==null) return;
         Preview(File.ReadAllBytes(archive.Photo(card)),card.filename);
         ShowDetections(card.fruits);
-        for(int i=0;i<5;i++) weights[i].Value=card.portions.Single(p=>p.fruit==Keys[i]).grams;
+        for(int i=0;i<5;i++) {
+            var portion=card.portions.Single(p=>p.fruit==Keys[i]);
+            weights[i].Value=portion.estimated ? 0 : portion.grams;
+        }
     }
     void Export() {
         var card=history.SelectedItem as Card; if(card==null) return;
@@ -183,6 +197,16 @@ partial class FruitTally : Form {
             using(var a=new Archive(args[1])) using(var f=new FruitTally(a)) {
                 f.Restore(); var c=a.History().First();
                 if(c.fruits.Length!=1 || c.fruits[0].high_kcal!=116 || f.detected[0].low_kcal!=80 || c.totalKcal!=97.5m || f.photo.Image.Width!=8 || f.weights[4].Value!=100 || Archive.Json.Deserialize<Card>(Archive.Json.Serialize(c)).totalKcal!=97.5m) return 1;
+                var apple=new FruitEstimate {fruit="apple",confidence=.9,box=new[]{0,0,500,500}};
+                var banana=new FruitEstimate {fruit="banana",confidence=.8,box=new[]{500,500,1000,1000}};
+                ApplyReferencePortion(apple); ApplyReferencePortion(banana);
+                foreach(var w in f.weights) w.Value=0;
+                f.ShowDetections(new[]{apple,banana}); f.Save();
+                if(a.History().First().totalKcal!=199.66m) return 2;
+                f.weights[0].Value=100; f.Save(); f.Restore();
+                var adjusted=a.History().First();
+                if(adjusted.totalKcal!=157.02m || !adjusted.portions[1].estimated ||
+                   f.weights[0].Value!=100 || f.weights[1].Value!=0 || f.EffectiveGrams(1)!=118) return 3;
             }
             return 0;
         }
