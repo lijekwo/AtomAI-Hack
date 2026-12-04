@@ -16,6 +16,8 @@ public class Card {
     public string id, created, filename;
     public string nutritionSource = "USDA FoodData Central, SR Legacy";
     public string detectionStatus = "model_pending";
+    public FruitEstimate[] fruits;
+    public string visionModel;
     public Portion[] portions;
     public decimal totalKcal;
     public override string ToString() { return DateTimeOffset.Parse(created).LocalDateTime.ToString("dd.MM HH:mm") + "   " + filename; }
@@ -64,7 +66,7 @@ class Archive : IDisposable {
     public void Dispose() { sqlite3_close(db); }
 }
 
-class FruitTally : Form {
+partial class FruitTally : Form {
     static readonly string[] Names={"Яблоко","Банан","Груша","Апельсин","Мандарин"};
     static readonly string[] Keys={"apple","banana","pear","orange","mandarin"};
     static readonly decimal[] Rates={52,89,57,47,53};
@@ -96,7 +98,10 @@ class FruitTally : Form {
         root.Controls.Add(bar,0,0); root.SetColumnSpan(bar,2); root.Controls.Add(photo,0,1);
         var panel=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(8) };
         root.Controls.Add(panel,1,1);
-        panel.Controls.Add(new Label { Text="Масса съедобной части, г",AutoSize=true,Font=new Font(Font,FontStyle.Bold) });
+        panel.Controls.Add(visionSummary);
+        panel.Controls.Add(ActionButton("Повторить анализ",Analyze));
+        photo.Paint+=PaintFruit;
+        panel.Controls.Add(new Label { Text="Уточнение: масса съедобной части, г",AutoSize=true,Font=new Font(Font,FontStyle.Bold) });
         for(int i=0;i<5;i++) {
             var row=new FlowLayoutPanel { AutoSize=true };
             row.Controls.Add(new Label { Width=85,Text=Names[i] });
@@ -106,7 +111,7 @@ class FruitTally : Form {
         }
         panel.Controls.Add(total); UpdateTotal();
         panel.Controls.Add(new Label { AutoSize=true,Text="Источник: USDA FoodData Central" });
-        panel.Controls.Add(new Label { AutoSize=true,Text="Распознавание: модель ещё не подключена." });
+        
         save=ActionButton("Сохранить карточку",Save); save.Enabled=false; panel.Controls.Add(save);
         var hb=new FlowLayoutPanel { Dock=DockStyle.Fill,AutoSize=true };
         hb.Controls.Add(new Label { AutoSize=true,Text="История боксов" });
@@ -127,6 +132,7 @@ class FruitTally : Form {
             if(!img.RawFormat.Equals(ImageFormat.Jpeg) && !img.RawFormat.Equals(ImageFormat.Png)) throw new InvalidDataException("Выберите изображение JPEG или PNG.");
             var old=photo.Image; photo.Image=new Bitmap(img); if(old!=null) old.Dispose();
         }
+        analysisVersion++; ShowDetections(null);
         current=bytes; filename=name; status.Text=name; save.Enabled=true;
     }
     void Open() {
@@ -134,17 +140,20 @@ class FruitTally : Form {
             if(dlg.ShowDialog()!=DialogResult.OK) return;
             Preview(File.ReadAllBytes(dlg.FileName),Path.GetFileName(dlg.FileName));
             foreach(var w in weights) w.Value=0;
+            Analyze();
         }
     }
     void RefreshHistory() { history.DataSource=archive.History(); export.Enabled=history.Items.Count>0; }
     void Save() {
         var parts=Keys.Select((k,i)=>new Portion { fruit=k,name=Names[i],grams=weights[i].Value,kcalPer100g=Rates[i],kcal=Energy(weights[i].Value,Rates[i]) }).ToArray();
         var card=new Card { id=Guid.NewGuid().ToString("N"),created=DateTimeOffset.Now.ToString("o"),filename=filename,portions=parts,totalKcal=parts.Sum(p=>p.kcal) };
+        card.fruits=detected; card.visionModel=detected==null ? null : Model; card.detectionStatus=detected==null ? "not_analyzed" : "analyzed";
         archive.Save(card,current); RefreshHistory(); status.Text="Сохранено: "+filename;
     }
     void Restore() {
         var card=history.SelectedItem as Card; if(card==null) return;
         Preview(File.ReadAllBytes(archive.Photo(card)),card.filename);
+        ShowDetections(card.fruits);
         for(int i=0;i<5;i++) weights[i].Value=card.portions.Single(p=>p.fruit==Keys[i]).grams;
     }
     void Export() {
@@ -159,11 +168,11 @@ class FruitTally : Form {
                 using(var bitmap=new Bitmap(8,8)) using(var stream=new MemoryStream()) {
                     bitmap.Save(stream,ImageFormat.Png); f.Preview(stream.ToArray(),"test.png");
                 }
-                f.weights[1].Value=50; f.weights[4].Value=100; f.Save();
+                f.ShowDetections(Decode("{\"fruits\":[{\"fruit\":\"banana\",\"size\":\"medium\",\"box\":[10,20,300,400],\"low_g\":90,\"high_g\":130}]}")); f.weights[1].Value=50; f.weights[4].Value=100; f.Save();
             }
             using(var a=new Archive(args[1])) using(var f=new FruitTally(a)) {
                 f.Restore(); var c=a.History().First();
-                if(c.totalKcal!=97.5m || f.photo.Image.Width!=8 || f.weights[4].Value!=100 || Archive.Json.Deserialize<Card>(Archive.Json.Serialize(c)).totalKcal!=97.5m) return 1;
+                if(c.fruits.Length!=1 || c.fruits[0].high_kcal!=116 || f.detected[0].low_kcal!=80 || c.totalKcal!=97.5m || f.photo.Image.Width!=8 || f.weights[4].Value!=100 || Archive.Json.Deserialize<Card>(Archive.Json.Serialize(c)).totalKcal!=97.5m) return 1;
             }
             return 0;
         }
