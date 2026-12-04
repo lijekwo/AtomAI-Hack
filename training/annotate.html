@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FruitTally · Разметка</title>
+<style>
+*{box-sizing:border-box}body{font:16px "Segoe UI",sans-serif;color:#20342d;background:#f6f7f2;max-width:1200px;margin:auto;padding:20px}h1{font-size:26px;margin:0}p{line-height:1.5}section,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0}button,select,input{font:inherit}button,select{border:1px solid #759084;border-radius:5px;background:white;padding:7px 12px}button{cursor:pointer}button:disabled{opacity:.5}button.primary{color:white;background:#225a42}canvas{display:block;max-width:100%;max-height:57vh;width:auto;height:auto;background:#e1e5dd;touch-action:none;cursor:crosshair}#msg{min-height:1.5em;color:#184e39}label{font-weight:600}#count{font-variant-numeric:tabular-nums}
+</style><h1>FruitTally · Разметка фото</h1>
+<p>Выбери фотографии из одной папки. Для каждого плода выбери класс и протяни рамку по крайним видимым точкам. Каждый различимый банан получает отдельную рамку.</p>
+<section><label>Фотографии <input id="files" type="file" accept=".jpg,.jpeg,.png" multiple></label>
+<label>Часть для новых фото <select id="split"><option>train</option><option>val</option></select></label></section>
+<nav><button id="prev">←</button><strong id="position">Фото не выбрано</strong><button id="next">→</button><span id="count"></span></nav>
+<section><select id="kind" aria-label="Класс"><option>Яблоко</option><option>Банан</option><option>Груша</option><option>Апельсин</option></select><button id="undo">Удалить последнюю рамку</button><button id="finish" class="primary">Подтвердить кадр</button></section>
+<canvas id="cv" width="800" height="360"></canvas><p id="msg" role="status"></p>
+<section><button id="save">Скачать разметку JSON</button><label>Продолжить из JSON <input id="restore" type="file" accept=".json"></label></section>
+<p>Для кадра без фруктов нажми «Подтвердить кадр» с пустым списком рамок. Перед закрытием скачай JSON. Он содержит разметку всех выбранных серий. Фотографии остаются на компьютере.</p>
+<script>
+const el=id=>document.getElementById(id), canvas=el('cv'),ctx=canvas.getContext('2d'), names=['Яблоко','Банан','Груша','Апельсин'];
+let records=new Map(),files=[],index=0,photo=null,entry=null,drag=null,revision=0,dirty=false;
+function note(s){el('msg').textContent=s}
+function render(){
+ if(!entry||!photo)return;
+ ctx.drawImage(photo,0,0,canvas.width,canvas.height);
+ for(const b of entry.boxes.concat(drag?[drag]:[])){
+  let x=b.x1*canvas.width,y=b.y1*canvas.height,w=(b.x2-b.x1)*canvas.width,h=(b.y2-b.y1)*canvas.height;
+  ctx.strokeStyle='#00e487';ctx.lineWidth=3;ctx.strokeRect(x,y,w,h);ctx.font='bold 16px sans-serif';
+  let t=names[b.class_id],tw=ctx.measureText(t).width;ctx.fillStyle='#17392c';ctx.fillRect(x,y,tw+8,22);ctx.fillStyle='white';ctx.fillText(t,x+4,y+17);
+ }
+ el('position').textContent=(index+1)+' / '+files.length+' · '+entry.file+' · '+entry.split;
+ el('count').textContent='Рамок: '+entry.boxes.length+' · '+(entry.reviewed?'подтверждено':'на проверке');
+}
+async function show(){
+ const version=++revision; entry=null;photo=null;drag=null;ctx.clearRect(0,0,canvas.width,canvas.height);
+ if(!files.length)return;
+ const f=files[index],url=URL.createObjectURL(f),img=new Image();
+ try{
+  img.src=url;await img.decode();
+  const digest=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+  if(version!==revision)return;
+  const key=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+  if(!records.has(key))records.set(key,{sha256:key,file:f.name,split:el('split').value,boxes:[],reviewed:false});
+  entry=records.get(key);photo=img;
+  const scale=Math.min(1,1400/img.naturalWidth,950/img.naturalHeight);
+  canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));note('');render();
+ }catch(e){note('Не удалось открыть фото: '+e.message)}finally{URL.revokeObjectURL(url)}
+}
+function point(e){const r=canvas.getBoundingClientRect(),clamp=x=>Math.max(0,Math.min(1,x));return [clamp((e.clientX-r.left)/r.width),clamp((e.clientY-r.top)/r.height)]}
+canvas.onpointerdown=e=>{if(!entry||e.button!==0)return;const [x,y]=point(e);drag={class_id:el('kind').selectedIndex,x1:x,y1:y,x2:x,y2:y};canvas.setPointerCapture(e.pointerId)};
+canvas.onpointermove=e=>{if(drag){[drag.x2,drag.y2]=point(e);render()}};
+canvas.onpointercancel=()=>{drag=null;render()};
+canvas.onpointerup=e=>{if(!drag)return;const [x,y]=point(e),b=drag;drag=null;
+ const rect={class_id:b.class_id,x1:Math.min(x,b.x1),y1:Math.min(y,b.y1),x2:Math.max(x,b.x1),y2:Math.max(y,b.y1)};
+ if((rect.x2-rect.x1)*canvas.width>=2&&(rect.y2-rect.y1)*canvas.height>=2){entry.boxes.push(rect);entry.reviewed=false;dirty=true}render()};
+el('files').onchange=e=>{files=Array.from(e.target.files);index=0;show()};
+el('prev').onclick=()=>{if(index>0){index--;show()}};
+el('next').onclick=()=>{if(index+1<files.length){index++;show()}};
+el('undo').onclick=()=>{if(entry&&entry.boxes.length){entry.boxes.pop();entry.reviewed=false;dirty=true;render()}};
+el('finish').onclick=()=>{if(entry){entry.reviewed=true;dirty=true;render();note(entry.boxes.length?'Рамки подтверждены.':'Подтверждён кадр без целевых объектов.')}};
+el('save').onclick=()=>{const data=JSON.stringify({version:1,images:[...records.values()]},null,2);
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download='fruittally-labels.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);dirty=false};
+el('restore').onchange=async e=>{try{const data=JSON.parse(await e.target.files[0].text());if(data.version!==1||!Array.isArray(data.images))throw Error('Неверный формат');
+ if(dirty&&!confirm('Заменить текущую разметку содержимым файла?'))return;
+ records=new Map(data.images.map(r=>[r.sha256,r]));dirty=false;await show();note('Загружена разметка: '+records.size)}catch(err){note(err.message)}};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
+</script></html>
