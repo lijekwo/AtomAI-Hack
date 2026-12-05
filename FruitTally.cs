@@ -432,10 +432,46 @@ partial class FruitTally : Form {
         if(weights[index].Value>0 || detected==null) return weights[index].Value;
         return detected.Where(f=>f.fruit==Keys[index]).Sum(f=>f.referenceGrams??0);
     }
+    void AllocateEnteredPortions() {
+        if(detected==null) return;
+        foreach(var fruit in detected) {
+            fruit.allocatedGrams=null;
+            fruit.allocatedKcal=null;
+        }
+        var image=photo.Image;
+        if(image==null) return;
+        for(int i=0;i<Keys.Length;i++) {
+            if(weights[i]==null || weights[i].Value<=0) continue;
+            string key=Keys[i];
+            var fruits=detected.Where(f=>f.fruit==key).ToArray();
+            if(fruits.Length==0) continue;
+
+            // Pixel dimensions account for the aspect ratio of the oriented photo.
+            var scores=fruits.Select(f=> {
+                var box=f.box;
+                decimal shortSide=Math.Min((decimal)(box[2]-box[0])*image.Width,
+                                           (decimal)(box[3]-box[1])*image.Height);
+                return shortSide*shortSide;
+            }).ToArray();
+            decimal scoreTotal=scores.Sum();
+            if(scoreTotal<=0) continue;
+            decimal previous=0, cumulative=0, entered=weights[i].Value;
+            for(int j=0;j<fruits.Length;j++) {
+                cumulative+=scores[j];
+                decimal boundary=Math.Round(entered*cumulative/scoreTotal,1);
+                decimal grams=boundary-previous;
+                fruits[j].allocatedGrams=grams;
+                fruits[j].allocatedKcal=Energy(grams,Rates[i]);
+                previous=boundary;
+            }
+        }
+    }
     void UpdateTotal() {
         decimal sum=0;
         for(int i=0;i<5;i++) if(weights[i]!=null) sum+=Energy(EffectiveGrams(i),Rates[i]);
         total.Text="Итого: "+sum.ToString("0.#")+" ккал";
+        AllocateEnteredPortions();
+        UpdateVisionSummary();
     }
     static RotateFlipType PhotoOrientation(Image img) {
         const int ExifOrientation=0x0112;
@@ -537,8 +573,18 @@ partial class FruitTally : Form {
                 if(a.History().First().totalKcal!=199.66m) return 2;
                 f.weights[0].Value=100; f.Save(); f.Restore();
                 var adjusted=a.History().First();
+                if(adjusted.fruits[0].allocatedGrams!=100m || adjusted.fruits[0].allocatedKcal!=52m ||
+                   adjusted.fruits[1].allocatedGrams.HasValue) return 4;
                 if(adjusted.totalKcal!=157.02m || !adjusted.portions[1].estimated ||
                    f.weights[0].Value!=100 || f.weights[1].Value!=0 || f.EffectiveGrams(1)!=118) return 3;
+                var smallApple=new FruitEstimate {fruit="apple",confidence=.9,box=new[]{500,500,750,750}};
+                ApplyReferencePortion(smallApple);
+                f.ShowDetections(new[]{apple,smallApple});
+                if(apple.allocatedGrams!=80m || smallApple.allocatedGrams!=20m ||
+                   apple.allocatedKcal+smallApple.allocatedKcal!=52m) return 5;
+                f.weights[0].Value=0;
+                if(apple.allocatedGrams.HasValue || smallApple.allocatedGrams.HasValue ||
+                   f.EffectiveGrams(0)!=364m) return 6;
             }
             return 0;
         }
