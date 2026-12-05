@@ -10,7 +10,7 @@ FruitTally — приложение для Windows, которое считае�
 
 Авторский датасет Akbusat_AI содержит 230 фото и проверенную разметку. [Папка проекта на Google Диске](https://drive.google.com/drive/folders/1iOylNsjUkyKrQrLLWkQO8RdMqQFttXqn?usp=sharing)
 
-Для запуска нужен архив `FruitTally-Windows-Submission.zip` с приложением и весами. Для воспроизведения метрик нужен `FruitTally-validation.zip` с подготовленной проверочной выборкой.
+Основная сборка для жюри — `FruitTally-Windows-Noise.zip`. Резервная сборка — `FruitTally-Windows-Submission.zip`. Для воспроизведения метрик нужен `FruitTally-validation.zip` с подготовленной проверочной выборкой.
 
 ## Как устроен FruitTally
 
@@ -28,9 +28,9 @@ flowchart TD
 
 ## Запуск на Windows 10/11 x64
 
-1. Скачайте и полностью распакуйте `FruitTally-Windows-Submission.zip`. В архиве лежат `FruitTally.exe`, проверенные веса `best.pt` и настройки модели. Перейдите в папку проекта по ссылке выше.
+1. Скачайте из папки проекта на Google Диске и полностью распакуйте `FruitTally-Windows-Noise.zip`. В архиве лежат `FruitTally.exe`, веса `best.pt` и соответствующий им `settings.json`.
 2. Установите [Python 3.11 для Windows x64](https://www.python.org/downloads/windows/). Откройте PowerShell в распакованной папке и выполните команды ниже.
-3. Запустите `FruitTally.exe`. Если вы работаете из исходников, положите `best.pt` из архива в корень репозитория и запустите `Start.cmd`.
+3. Запустите `FruitTally.exe`. Если вы работаете из исходников, скопируйте `best.pt` и `settings.json` из одного архива в корень рабочей копии репозитория и запустите `Start.cmd`.
 
 ```powershell
 py -3.11 -m venv training\.venv
@@ -78,7 +78,7 @@ py -3.11 -m venv training\.venv
 
 ## Воспроизведение оценки
 
-Разместите `best.pt` в корне репозитория. Распакуйте `FruitTally-validation.zip` в папку `reference-val`, чтобы в ней появились `images/val` и `labels/val`. Это те же 50 подготовленных кадров, на которых получена таблица выше.
+Скопируйте `best.pt` и `settings.json` из выбранного архива в корень рабочей копии репозитория. Распакуйте `FruitTally-validation.zip` в папку `reference-val`, чтобы в ней появились `images/val` и `labels/val`. Это те же 50 подготовленных кадров, на которых получена таблица выше.
 
 ```powershell
 .\training\.venv\Scripts\python.exe training/evaluate.py validate --dataset reference-val --weights best.pt --imgsz 960 --nms-iou 0.40 --max-det 300 --confidence 0.35 --device cpu --out own-results
@@ -90,7 +90,7 @@ py -3.11 -m venv training\.venv
 .\training\.venv\Scripts\python.exe training/evaluate.py predict --images organizers-photos --weights best.pt --lock settings.json --device cpu --out organizers-results
 ```
 
-Результаты появятся в `predictions.json`. Параметры и SHA-256 весов зафиксированы в [settings.json](settings.json). Результаты на наборе организаторов добавляются отдельным прогоном.
+Результаты появятся в `predictions.json`. Параметры и SHA-256 весов зафиксированы в `settings.json` внутри каждого архива. Используйте файл настроек из того же архива, что и `best.pt`. Результаты на наборе организаторов добавляются отдельным прогоном.
 
 ## Источники данных
 
