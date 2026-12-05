@@ -6,9 +6,15 @@ FruitTally — приложение для Windows, которое считае�
 
 На скриншоте — предыдущая сборка интерфейса с типовой порцией. В текущей сборке также отображается распределение введённой массы по отдельным плодам.
 
+## Файлы для жюри
+
+Авторский датасет Akbusat_AI содержит 230 фото и проверенную разметку. [Папка проекта на Google Диске](https://drive.google.com/drive/folders/1iOylNsjUkyKrQrLLWkQO8RdMqQFttXqn?usp=sharing)
+
+Для запуска нужен архив `FruitTally-Windows-Submission.zip` с приложением и весами. Для воспроизведения метрик нужен `FruitTally-validation.zip` с подготовленной проверочной выборкой.
+
 ## Запуск на Windows 10/11 x64
 
-1. Скачайте и полностью распакуйте `FruitTally-Windows-Submission.zip`. В архиве лежат `FruitTally.exe`, проверенные веса `best.pt` и настройки модели. Ссылка на архив будет добавлена после загрузки артефактов.
+1. Скачайте и полностью распакуйте `FruitTally-Windows-Submission.zip`. В архиве лежат `FruitTally.exe`, проверенные веса `best.pt` и настройки модели. Перейдите в папку проекта по ссылке выше.
 2. Установите [Python 3.11 для Windows x64](https://www.python.org/downloads/windows/). Откройте PowerShell в распакованной папке и выполните команды ниже.
 3. Запустите `FruitTally.exe`. Если вы работаете из исходников, положите `best.pt` из архива в корень репозитория и запустите `Start.cmd`.
 
@@ -59,7 +65,7 @@ py -3.11 -m venv training\.venv
 
 ## Источники данных
 
-- **Авторские данные Akbusat_AI.** Архив `FruitTally-own-dataset.zip` содержит 230 оригинальных фото, из них 180 в `train` и 50 в `val`, и файл ручной проверки разметки `annotations.json`. Ссылка будет добавлена после загрузки архива.
+- **Авторские данные Akbusat_AI.** Архив `FruitTally-own-dataset.zip` содержит 230 оригинальных фото, из них 180 в `train` и 50 в `val`, и файл ручной проверки разметки `annotations.json`. [Авторский датасет на Google Диске](https://drive.google.com/drive/folders/1iOylNsjUkyKrQrLLWkQO8RdMqQFttXqn?usp=sharing)
 - **Fruit Freshness Detection Dataset**, Apache-2.0. Снимки фруктов разной спелости и состояния. [GitHub](https://github.com/zijianchen98/Fruit-freshness-detection-dataset)
 - **Fruit v1 и Pear fruit v1**, CC BY 4.0. Внешние размеченные примеры. [Fruit](https://universe.roboflow.com/zyhwp/fruit-c4mlc/dataset/1) · [Pear fruit](https://universe.roboflow.com/beetroot/pear-fruit/dataset/1)
 - **Fruit Images for Object Detection.** Из архива добавлено 95 тренировочных фото. [Kaggle](https://www.kaggle.com/datasets/mbkinaci/fruit-images-for-object-detection)
