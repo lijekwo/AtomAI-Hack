@@ -60,7 +60,7 @@ def operating_point(matches, threshold):
     return result
 
 
-def evaluate(frames):
+def evaluate(frames, confidence=None):
     if not frames:
         raise ValueError("Empty validation set")
     matches = {k: ranked_matches(frames, k, .5) for k in CLASSES}
@@ -71,9 +71,11 @@ def evaluate(frames):
         per_class = [average_precision(*((matches[k]) if step == 0 else
                      ranked_matches(frames, k, (50+5*step)/100))) for k in CLASSES]
         aps.append(sum(per_class)/len(CLASSES))
+    if confidence is not None and not FLOOR <= confidence <= 1:
+        raise ValueError("Invalid confidence threshold")
     candidates = []
-    for i in range(1, 20):
-        threshold = i/20
+    thresholds = [confidence] if confidence is not None else [i/20 for i in range(1, 20)]
+    for threshold in thresholds:
         per_class = operating_point(matches, threshold)
         macro = sum(v["F1"] for v in per_class.values())/len(CLASSES)
         candidates.append((macro, threshold, per_class))
@@ -89,6 +91,7 @@ def evaluate(frames):
     return dict(images=len(frames), confidence=threshold, matching_IoU=.5, mAP50=aps[0],
                 mAP50_95=sum(aps)/10, per_class=per_class, macro_F1=macro,
                 MAE_total=sum(total_errors)/len(frames), MAE_per_class=sum(class_errors)/len(class_errors),
+                MAE_by_class={k:sum(class_errors[i::len(CLASSES)])/len(frames) for i,k in enumerate(CLASSES)},
                 exact_counts_images=exact)
 
 
@@ -126,6 +129,10 @@ def main():
     sub = parser.add_subparsers(dest="mode", required=True)
     val = sub.add_parser("validate")
     val.add_argument("--dataset", required=True, type=Path)
+    val.add_argument("--imgsz", type=int, default=640)
+    val.add_argument("--nms-iou", type=float, default=0.7)
+    val.add_argument("--max-det", type=int, default=100)
+    val.add_argument("--confidence", type=float, help="Use the same threshold as the app")
     batch = sub.add_parser("predict")
     batch.add_argument("--images", required=True, type=Path)
     batch.add_argument("--lock", required=True, type=Path)
@@ -136,23 +143,28 @@ def main():
     args = parser.parse_args()
     from ultralytics import YOLO, __version__
     fingerprint = hashlib.sha256(args.weights.read_bytes()).hexdigest()
-    config = dict(weights_sha256=fingerprint, ultralytics=__version__, imgsz=640,
-                  nms_iou=.7, max_det=100, confidence_floor=FLOOR, classes=list(CLASSES))
+    identity = dict(weights_sha256=fingerprint, ultralytics=__version__,
+                    confidence_floor=FLOOR, classes=list(CLASSES))
     if args.mode == "predict":
-        lock = json.loads(args.lock.read_text(encoding="utf-8"))
-        if any(lock.get(k) != v for k,v in config.items()):
+        config = json.loads(args.lock.read_text(encoding="utf-8"))
+        if any(config.get(k) != v for k,v in identity.items()):
             raise ValueError("Weights, package version or settings differ from validation")
-        threshold = lock["confidence"]
+        threshold = config["confidence"]
         if not 0 < threshold <= 1:
             raise ValueError("Invalid confidence threshold")
-        config = lock
+    else:
+        config = dict(identity, imgsz=args.imgsz, nms_iou=args.nms_iou, max_det=args.max_det)
+    if (type(config["imgsz"]) is not int or config["imgsz"] <= 0
+            or type(config["max_det"]) is not int or config["max_det"] <= 0
+            or not 0 < config["nms_iou"] <= 1):
+        raise ValueError("Invalid image size, NMS threshold or detection limit")
     folder = args.dataset/"images"/"val" if args.mode == "validate" else args.images
     frames = infer(folder, YOLO(str(args.weights)), config, args.device)
     outputs = {}
     if args.mode == "validate":
         for f in frames:
             f["truth"] = truth(args.dataset/"labels"/"val"/Path(f["file"]).with_suffix(".txt"))
-        report = evaluate(frames)
+        report = evaluate(frames, args.confidence)
         threshold = report["confidence"]
         config["confidence"] = threshold
         outputs.update({"metrics.json": report, "settings.json": config})
@@ -176,3 +188,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

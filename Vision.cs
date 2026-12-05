@@ -36,7 +36,9 @@ partial class FruitTally {
     }
     class Reply { public string response { get; set; } public bool done { get; set; } public string done_reason { get; set; } }
     class Result { public FruitEstimate[] fruits { get; set; } }
-    readonly Label visionSummary=new Label { AutoSize=true,MaximumSize=new Size(335,0),Text="Оценка по фото" };
+    readonly TextBox visionSummary=new TextBox { Width=300,Height=85,Multiline=true,ReadOnly=true,
+        ScrollBars=ScrollBars.Vertical,BackColor=Color.FromArgb(244,248,252),BorderStyle=BorderStyle.None,
+        Text="Оценка по фото",TabStop=false };
     FruitEstimate[] detected;
     int analysisVersion;
     static FruitEstimate[] Decode(string json) {
@@ -117,11 +119,14 @@ partial class FruitTally {
     }
     void ShowDetections(FruitEstimate[] fruits) {
         detected=fruits; UpdateTotal(); photo.Invalidate();
+        for(int i=0;i<countCards.Length;i++) {
+            string key=Keys[i];
+            countCards[i].SetCount(fruits==null ? "—" : fruits.Count(f=>f.fruit==key).ToString());
+        }
         if(fruits==null) { visionSummary.Text="Оценки по фото пока нет."; return; }
         if(fruits.Length==0) { visionSummary.Text="Целевых фруктов не найдено."; return; }
         if(fruits.All(f=>f.confidence.HasValue)) {
-            visionSummary.Text=String.Join(", ",fruits.GroupBy(f=>f.fruit).Select(g=>Names[Array.IndexOf(Keys,g.Key)]+" × "+g.Count()))+
-                Environment.NewLine+String.Join(Environment.NewLine,fruits.Select((f,i)=>String.Format("#{0} {1} · {2:P0}",i+1,Names[Array.IndexOf(Keys,f.fruit)],f.confidence)+(f.referenceKcal.HasValue ? String.Format(" · ≈{0:0} ккал ({1} г типовая порция)",f.referenceKcal,f.referenceGrams) : "")));
+            visionSummary.Text=String.Join(Environment.NewLine,fruits.Select((f,i)=>String.Format("#{0} {1} · {2:P0}",i+1,Names[Array.IndexOf(Keys,f.fruit)],f.confidence)+(f.referenceKcal.HasValue ? String.Format(" · ≈{0:0} ккал ({1} г типовая порция)",f.referenceKcal,f.referenceGrams) : "")));
             return;
         }
         var lines=fruits.Select((f,i)=>String.Format("#{0} {1} · {2} · ≈{3}–{4} ккал",i+1,Names[Array.IndexOf(Keys,f.fruit)],SizeLabel(f.size),f.low_kcal,f.high_kcal));
@@ -129,18 +134,25 @@ partial class FruitTally {
         visionSummary.Text=String.Join(", ",counts)+Environment.NewLine+String.Join(Environment.NewLine,lines)+Environment.NewLine+String.Format("Всего {0} шт. · ≈{1}–{2} ккал",fruits.Length,fruits.Sum(f=>f.low_kcal),fruits.Sum(f=>f.high_kcal));
     }
     void PaintFruit(object sender,PaintEventArgs e) {
-        if(photo.Image==null || detected==null) return;
+        if(photo.Image==null) {
+            using(var font=new Font("Segoe UI",16,FontStyle.Bold))
+                TextRenderer.DrawText(e.Graphics,"Откройте фото фруктов",font,photo.ClientRectangle,Muted,
+                    TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter);
+            return;
+        }
+        if(detected==null) return;
         float scale=Math.Min((float)photo.ClientSize.Width/photo.Image.Width,(float)photo.ClientSize.Height/photo.Image.Height);
         float w=photo.Image.Width*scale,h=photo.Image.Height*scale;
         float left=(photo.ClientSize.Width-w)/2,top=(photo.ClientSize.Height-h)/2;
-        using(var pen=new Pen(Color.DarkGreen,2)) {
+        using(var pen=new Pen(Pine,2)) {
             for(int i=0;i<detected.Length;i++) {
                 var f=detected[i]; int[] b=f.box;
                 float x=left+b[0]*w/1000,y=top+b[1]*h/1000;
+                pen.Color=FruitColors[Array.IndexOf(Keys,f.fruit)];
                 e.Graphics.DrawRectangle(pen,x,y,(b[2]-b[0])*w/1000,(b[3]-b[1])*h/1000);
                 string label="#"+(i+1)+" "+Names[Array.IndexOf(Keys,f.fruit)];
                 var dim=e.Graphics.MeasureString(label,Font);
-                e.Graphics.FillRectangle(Brushes.DarkGreen,x,y,dim.Width,dim.Height);
+                using(var background=new SolidBrush(pen.Color)) e.Graphics.FillRectangle(background,x,y,dim.Width,dim.Height);
                 e.Graphics.DrawString(label,Font,Brushes.White,x,y);
             }
         }

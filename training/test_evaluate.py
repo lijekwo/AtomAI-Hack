@@ -38,3 +38,4 @@ class MetricsTest(unittest.TestCase):
         report = evaluate(frames)
         self.assertEqual(report["confidence"], .4)
         self.assertEqual(report["macro_F1"], 1)
+

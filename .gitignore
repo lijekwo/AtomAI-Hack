@@ -1,0 +1,7 @@
+*.exe
+*.pt
+*.zip
+*.sqlite*
+.venv/
+__pycache__/
+runs/

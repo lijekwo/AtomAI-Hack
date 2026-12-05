@@ -1,0 +1,15 @@
+{
+  "weights_sha256": "53173b13a4ae045e37f16fa06d5f35f19e470c55e574e1897569ad258ac82d83",
+  "ultralytics": "8.3.200",
+  "imgsz": 960,
+  "nms_iou": 0.4,
+  "confidence": 0.35,
+  "max_det": 300,
+  "confidence_floor": 0.001,
+  "classes": [
+    "apple",
+    "banana",
+    "pear",
+    "orange"
+  ]
+}

@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 def main():
-    from PIL import Image
+    from PIL import Image, ImageOps
     from ultralytics import YOLO, __version__
 
     weights = Path(__file__).resolve().with_name("best.pt")
@@ -23,7 +23,7 @@ def main():
     if list(model.names.values()) != names:
         raise ValueError("Expected apple, banana, pear, orange weights")
     with Image.open(io.BytesIO(sys.stdin.buffer.read())) as source:
-        results = model.predict(source.convert("RGB"), verbose=False, **options)
+        results = model.predict(ImageOps.exif_transpose(source).convert("RGB"), verbose=False, **options)
     fruits = []
     for box in results[0].boxes:
         fruits.append(dict(fruit=names[int(box.cls.item())], confidence=float(box.conf.item()),
@@ -33,3 +33,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
